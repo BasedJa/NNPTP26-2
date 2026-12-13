@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -143,5 +144,41 @@ class WorklogCliHandlerTest {
     void listWithoutWorklogsDoesNotPrintTotal() {
         handler.handle(List.of("list", taskId.toString()));
         assertThat(stdout.toString(StandardCharsets.UTF_8)).doesNotContain("Total:");
+    }
+
+    @Test
+    void logWithAtOptionStoresProvidedTimestamp() {
+        handler.handle(List.of("log", taskId.toString(), "30", "--author", "Dev",
+                "--at", "2026-01-05T10:30"));
+        var worklogs = tasks.getTask(taskId).getWorklogs();
+        assertThat(worklogs).hasSize(1);
+        assertThat(worklogs.get(0).timestamp()).isEqualTo(LocalDateTime.of(2026, 1, 5, 10, 30));
+    }
+
+    @Test
+    void logWithDateOnlyAtOptionStoresStartOfDay() {
+        handler.handle(List.of("log", taskId.toString(), "15", "--author", "Dev",
+                "--at=2026-01-05"));
+        var worklogs = tasks.getTask(taskId).getWorklogs();
+        assertThat(worklogs).hasSize(1);
+        assertThat(worklogs.get(0).timestamp()).isEqualTo(LocalDateTime.of(2026, 1, 5, 0, 0));
+    }
+
+    @Test
+    void logWithInvalidAtValueDoesNotCreateWorklog() {
+        assertThatThrownBy(() -> handler.handle(List.of("log", taskId.toString(), "30",
+                "--author", "Dev", "--at", "05.01.2026")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Invalid timestamp");
+        assertThat(tasks.getTask(taskId).getWorklogs()).isEmpty();
+    }
+
+    @Test
+    void logWithFutureAtValueDoesNotCreateWorklog() {
+        assertThatThrownBy(() -> handler.handle(List.of("log", taskId.toString(), "30",
+                "--author", "Dev", "--at", "2999-01-01T00:00")))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("future");
+        assertThat(tasks.getTask(taskId).getWorklogs()).isEmpty();
     }
 }

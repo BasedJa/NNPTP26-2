@@ -4,6 +4,9 @@ import cz.upce.fei.nnptp.taskpulse.domain.Task;
 import cz.upce.fei.nnptp.taskpulse.domain.Worklog;
 import cz.upce.fei.nnptp.taskpulse.service.TaskService;
 import java.io.PrintStream;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -30,7 +33,7 @@ final class WorklogCliHandler implements CliCommandHandler {
         switch (action) {
             case "log" -> {
                 if (args.size() < 3) {
-                    err.println("Usage: worklog log <task-id> <durationMinutes> --author <author> [--desc <description>]");
+                    err.println("Usage: worklog log <task-id> <durationMinutes> --author <author> [--desc <description>] [--at <YYYY-MM-DD[THH:MM]>]");
                     return;
                 }
                 UUID taskId = CliUuidResolver.resolveTaskId(args.get(1), taskService);
@@ -47,7 +50,12 @@ final class WorklogCliHandler implements CliCommandHandler {
                     err.println("Missing required --author argument");
                     return;
                 }
-                Worklog worklog = taskService.logWork(taskId, duration, author, desc);
+                Worklog worklog;
+                if (options.has("--at")) {
+                    worklog = taskService.logWork(taskId, duration, author, desc, parseTimestamp(options.get("--at")));
+                } else {
+                    worklog = taskService.logWork(taskId, duration, author, desc);
+                }
                 out.println("Work logged: " + worklog.durationMinutes() + " min by " + worklog.author() + " on task " + taskId);
             }
             case "list" -> {
@@ -72,4 +80,16 @@ final class WorklogCliHandler implements CliCommandHandler {
         }
     }
 
+    private static LocalDateTime parseTimestamp(String value) {
+        String stripped = value.strip();
+        try {
+            if (stripped.contains("T")) {
+                return LocalDateTime.parse(stripped);
+            }
+            return LocalDate.parse(stripped).atStartOfDay();
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException(
+                    "Invalid timestamp: '" + value + "'. Expected format: YYYY-MM-DD or YYYY-MM-DDTHH:MM");
+        }
+    }
 }

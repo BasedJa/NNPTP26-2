@@ -12,7 +12,7 @@ final class CliOptions {
     private static final Set<String> REQUIRED_VALUE_OPTIONS = Set.of(
             "--project", "--state", "--priority", "--label",
             "--search", "--sort", "--from", "--to",
-            "--author", "--desc"
+            "--author", "--desc", "--at"
     );
 
     private final Map<String, String> values = new HashMap<>();

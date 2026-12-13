@@ -133,7 +133,7 @@ public class TaskPulseCli {
         out.println("  task label remove <task-id> <label>");
         out.println("  task move <task-id> <project-id>");
         out.println("  task delete <task-id> [--yes]");
-        out.println("  worklog log <task-id> <durationMinutes> --author <author> [--desc <description>]");
+        out.println("  worklog log <task-id> <durationMinutes> --author <author> [--desc <description>] [--at <YYYY-MM-DD[THH:MM]>]");
         out.println("  worklog list <task-id>");
         out.println("  " + ReportCliHandler.USAGE);
         out.println("    Without --output, prints to the console. Existing files are replaced only with --overwrite.");
