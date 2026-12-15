@@ -219,6 +219,29 @@ class WorkspaceUnitOfWorkTest {
         assertThat(loadProjectNames(storage)).containsExactlyInAnyOrder("Original", "Added later");
     }
 
+    @Test
+    void failedBackupCleanupKeepsCommittedChanges() {
+        CsvStorageManager storage = new CsvStorageManager(workspace);
+        try (IWorkspaceUnitOfWork unitOfWork = storage.openUnitOfWork()) {
+            unitOfWork.projects().save(new Project("Original"));
+            unitOfWork.commit();
+        }
+
+        CsvStorageManager failingStorage = new CsvStorageManager(workspace, new FailBackupDeletionFileOperations());
+        try (IWorkspaceUnitOfWork unitOfWork = failingStorage.openUnitOfWork()) {
+            unitOfWork.projects().findAll().get(0).setName("Changed");
+
+            assertThatThrownBy(unitOfWork::saveChanges)
+                    .isInstanceOf(StorageException.class)
+                    .hasMessageContaining("was committed");
+
+            assertThat(unitOfWork.projects().findAll()).extracting(Project::getName).containsExactly("Changed");
+            assertThat(unitOfWork.hasChanges()).isFalse();
+        }
+
+        assertThat(loadProjectNames(storage)).containsExactly("Changed");
+    }
+
     private static List<String> loadProjectNames(CsvStorageManager storage) {
         try (IWorkspaceUnitOfWork unitOfWork = storage.openUnitOfWork()) {
             return unitOfWork.projects().findAll().stream().map(Project::getName).toList();
@@ -245,6 +268,16 @@ class WorkspaceUnitOfWorkTest {
                 throw new IOException("Simulated activation failure");
             }
             super.moveAtomically(source, target);
+        }
+    }
+
+    private static class FailBackupDeletionFileOperations extends WorkspaceFileOperations {
+        @Override
+        void deleteDirectoryIfExists(Path directory) throws IOException {
+            if (directory.getFileName().toString().contains(".backup-")) {
+                throw new IOException("Simulated backup deletion failure");
+            }
+            super.deleteDirectoryIfExists(directory);
         }
     }
 }

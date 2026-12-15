@@ -16,7 +16,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -148,7 +147,6 @@ public class CsvStorageManager {
         Path backupDirectory = siblingDirectory("backup");
 
         boolean liveWorkspaceMoved = false;
-        boolean newWorkspaceActivated = false;
 
         try {
             writeWorkspace(
@@ -171,7 +169,6 @@ public class CsvStorageManager {
                     stagingDirectory,
                     dataDirectory
             );
-            newWorkspaceActivated = true;
         } catch (Exception commitFailure) {
             StorageException failure = asStorageException(
                     "Failed to commit workspace atomically",
@@ -183,8 +180,7 @@ public class CsvStorageManager {
                         stagingDirectory
                 );
 
-                if (liveWorkspaceMoved
-                        && !newWorkspaceActivated) {
+                if (liveWorkspaceMoved) {
 
                     fileOperations.deleteDirectoryIfExists(
                             dataDirectory
@@ -207,7 +203,7 @@ public class CsvStorageManager {
                     backupDirectory
             );
         } catch (IOException cleanupFailure) {
-            throw new StorageException(
+            throw new WorkspaceCleanupException(
                     "Workspace was committed, but its backup "
                             + "could not be deleted: "
                             + backupDirectory,

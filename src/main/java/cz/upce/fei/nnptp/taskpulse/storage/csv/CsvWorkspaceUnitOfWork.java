@@ -70,6 +70,9 @@ final class CsvWorkspaceUnitOfWork implements IWorkspaceUnitOfWork {
 
         try {
             storageManager.commitAtomically(projectRepository, taskRepository);
+        } catch (WorkspaceCleanupException exception) {
+            originalSnapshot = snapshotFactory.create(projectRepository, taskRepository);
+            throw exception;
         } catch (RuntimeException exception) {
             storageManager.restoreRepositories(originalSnapshot, projectRepository, taskRepository);
             throw new StorageException(
