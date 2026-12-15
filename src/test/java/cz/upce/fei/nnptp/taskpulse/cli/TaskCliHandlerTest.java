@@ -12,10 +12,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -90,6 +92,67 @@ class TaskCliHandlerTest {
         assertThat(stdout.toString(StandardCharsets.UTF_8)).contains("Selected");
     }
 
+    @ParameterizedTest
+    @CsvSource(value = {"2026-02-03, 2026-02-03", "none, -"}, nullValues = "none")
+    void listDisplaysDueDateOrDash(String dueDateText, String expectedDate) {
+        LocalDate dueDate = dueDateText == null ? null : LocalDate.parse(dueDateText);
+        var task = tasks.createTask(projectId, "Scheduled task", "", Priority.HIGH, null, dueDate);
+
+        handler.handle(List.of("list"));
+
+        assertThat(stdout.toString(StandardCharsets.UTF_8).lines()).containsExactly(
+                task.getId() + " | TODO | HIGH | " + expectedDate + " | Scheduled task");
+        assertThat(stderr.toString(StandardCharsets.UTF_8)).isEmpty();
+        assertThat(tasks.getTask(task.getId()).getDueDate()).isEqualTo(dueDate);
+    }
+
+    @Test
+    void listShowsDatesInDueDateSortOrderWithUndatedTasksLast() {
+        var later = tasks.createTask(projectId, "Alpha", "", Priority.MEDIUM, null,
+                LocalDate.of(2026, 12, 20));
+        var undated = tasks.createTask(projectId, "Beta", "", Priority.MEDIUM, null, null);
+        var earlier = tasks.createTask(projectId, "Gamma", "", Priority.MEDIUM, null,
+                LocalDate.of(2026, 12, 10));
+
+        handler.handle(List.of("list", "--sort", "duedate"));
+
+        assertThat(stdout.toString(StandardCharsets.UTF_8).lines()).containsExactly(
+                earlier.getId() + " | TODO | MEDIUM | 2026-12-10 | Gamma",
+                later.getId() + " | TODO | MEDIUM | 2026-12-20 | Alpha",
+                undated.getId() + " | TODO | MEDIUM | - | Beta");
+        assertThat(stderr.toString(StandardCharsets.UTF_8)).isEmpty();
+    }
+
+    @Test
+    void listShowsDueDateForTasksMatchingDateRange() {
+        var selected = tasks.createTask(projectId, "Selected", "", Priority.LOW, null,
+                LocalDate.of(2026, 12, 15));
+        tasks.createTask(projectId, "Outside range", "", Priority.LOW, null,
+                LocalDate.of(2026, 12, 20));
+        tasks.createTask(projectId, "Undated", "", Priority.LOW, null, null);
+
+        handler.handle(List.of("list", "--from", "2026-12-14", "--to", "2026-12-16"));
+
+        assertThat(stdout.toString(StandardCharsets.UTF_8).lines()).containsExactly(
+                selected.getId() + " | TODO | LOW | 2026-12-15 | Selected");
+        assertThat(stderr.toString(StandardCharsets.UTF_8)).isEmpty();
+        assertThat(tasks.listTasks()).hasSize(3);
+    }
+
+    @Test
+    void listShowsDueDateTogetherWithEstimateOverrun() {
+        var task = tasks.createTask(projectId, "Review", "", Priority.HIGH, 30,
+                LocalDate.of(2026, 12, 10));
+        tasks.transitionTask(task.getId(), TaskState.IN_PROGRESS);
+        tasks.logWork(task.getId(), 45, "Dev", "Review");
+
+        handler.handle(List.of("list", "--exceeded", "10"));
+
+        assertThat(stdout.toString(StandardCharsets.UTF_8).lines()).containsExactly(
+                task.getId() + " | IN_PROGRESS | HIGH | 2026-12-10 | Review | 15 min over estimate");
+        assertThat(stderr.toString(StandardCharsets.UTF_8)).isEmpty();
+    }
+
     @Test
     void addAcceptsDescriptionPriorityEstimateAndDueDate() {
         handler.handle(List.of("add", projectId.toString(), "Implement", "CSV escaping",
@@ -109,6 +172,56 @@ class TaskCliHandlerTest {
         assertThat(task.getPriority()).isEqualTo(Priority.MEDIUM);
         assertThat(task.getEstimatedMinutes()).isZero();
         assertThat(task.getDueDate()).isNull();
+    }
+
+    @Test
+    void addAcceptsSwitchLikeDescriptionWithEqualsSyntax() {
+        handler.handle(List.of("add", projectId.toString(), "Implement", "--desc=--verbose details"));
+
+        assertThat(tasks.listTasks()).hasSize(1);
+        assertThat(tasks.listTasks().get(0).getDescription()).isEqualTo("--verbose details");
+    }
+
+    @Test
+    void addAcceptsDescriptionWithSpaceSyntax() {
+        handler.handle(List.of("add", projectId.toString(), "Implement", "--desc", "plain description"));
+
+        assertThat(tasks.listTasks()).hasSize(1);
+        assertThat(tasks.listTasks().get(0).getDescription()).isEqualTo("plain description");
+    }
+
+    @Test
+    void addRejectsSwitchLikeDescriptionWithSpaceSyntax() {
+        assertThatThrownBy(() -> handler.handle(
+                List.of("add", projectId.toString(), "Implement", "--desc", "--verbose details")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Missing value for --desc");
+        assertThat(tasks.listTasks()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void addUsesLastDescriptionWhenSpecifiedTwice(boolean equalsSyntax) {
+        List<String> args = new ArrayList<>(List.of("add", projectId.toString(), "Implement", "positional"));
+        if (equalsSyntax) {
+            args.add("--desc=option");
+        } else {
+            args.add("--desc");
+            args.add("option");
+        }
+
+        handler.handle(args);
+
+        assertThat(tasks.listTasks()).hasSize(1);
+        assertThat(tasks.listTasks().get(0).getDescription()).isEqualTo("option");
+    }
+
+    @Test
+    void addUsesLastDescOptionValue() {
+        handler.handle(List.of("add", projectId.toString(), "Implement", "--desc=first", "--desc=second"));
+
+        assertThat(tasks.listTasks()).hasSize(1);
+        assertThat(tasks.listTasks().get(0).getDescription()).isEqualTo("second");
     }
 
     @ParameterizedTest
