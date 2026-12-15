@@ -163,7 +163,7 @@ final class TaskCliHandler implements CliCommandHandler {
                 }
             }
             case "show" -> {
-                if (args.size() < 2) {
+                if (args.size() != 2) {
                     err.println("Usage: task show <task-id>");
                     return;
                 }

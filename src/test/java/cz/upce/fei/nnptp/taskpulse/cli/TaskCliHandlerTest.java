@@ -60,6 +60,17 @@ class TaskCliHandlerTest {
     }
 
     @Test
+    void showRejectsExtraArguments() {
+        var task = tasks.createTask(projectId, "Review", "", Priority.MEDIUM, null, null);
+
+        handler.handle(List.of("show", task.getId().toString(), "extra"));
+
+        assertThat(stderr.toString(StandardCharsets.UTF_8))
+                .contains("Usage: task show <task-id>");
+        assertThat(stdout.toString(StandardCharsets.UTF_8)).isEmpty();
+    }
+
+    @Test
     void addDefaultsToMediumPriorityAndEmptyDescription() {
         handler.handle(List.of("ADD", projectId.toString(), "Implement"));
         var task = tasks.listTasks().get(0);
