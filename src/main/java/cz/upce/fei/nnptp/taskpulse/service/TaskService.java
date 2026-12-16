@@ -2,6 +2,7 @@ package cz.upce.fei.nnptp.taskpulse.service;
 
 import cz.upce.fei.nnptp.taskpulse.domain.*;
 import cz.upce.fei.nnptp.taskpulse.domain.exception.ResourceNotFoundException;
+import cz.upce.fei.nnptp.taskpulse.domain.exception.ValidationException;
 import cz.upce.fei.nnptp.taskpulse.storage.ProjectRepository;
 import cz.upce.fei.nnptp.taskpulse.storage.TaskRepository;
 
@@ -115,9 +116,17 @@ public class TaskService {
     }
 
     public Worklog logWork(UUID taskId, long durationMinutes, String author, String description) {
+        return logWork(taskId, durationMinutes, author, description, LocalDateTime.now(clock));
+    }
+
+    public Worklog logWork(UUID taskId, long durationMinutes, String author, String description,
+                           LocalDateTime timestamp) {
         Task task = getTask(taskId);
-        LocalDateTime now = LocalDateTime.now(clock);
-        Worklog worklog = new Worklog(now, durationMinutes, author, description);
+        Objects.requireNonNull(timestamp, "Timestamp must not be null");
+        if (timestamp.isAfter(LocalDateTime.now(clock))) {
+            throw new ValidationException("Worklog timestamp must not be in the future, got: " + timestamp);
+        }
+        Worklog worklog = new Worklog(timestamp, durationMinutes, author, description);
         task.addWorklog(worklog);
         taskRepository.save(task);
         return worklog;

@@ -4,6 +4,7 @@ import cz.upce.fei.nnptp.taskpulse.domain.Priority;
 import cz.upce.fei.nnptp.taskpulse.domain.Project;
 import cz.upce.fei.nnptp.taskpulse.domain.Task;
 import cz.upce.fei.nnptp.taskpulse.domain.TaskState;
+import cz.upce.fei.nnptp.taskpulse.domain.Worklog;
 import cz.upce.fei.nnptp.taskpulse.domain.exception.ResourceNotFoundException;
 import cz.upce.fei.nnptp.taskpulse.domain.exception.ValidationException;
 import cz.upce.fei.nnptp.taskpulse.storage.InMemoryProjectRepository;
@@ -16,6 +17,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
@@ -361,5 +363,53 @@ class TaskServiceTest {
         assertThat(projectService.listProjects()).containsExactly(target);
         assertThatThrownBy(() -> projectService.deleteProject(target.getId()))
                 .isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    void logWorkStoresProvidedPastTimestamp() {
+        Task task = createInProgressTask();
+        LocalDateTime timestamp = LocalDateTime.of(2026, 10, 15, 9, 30);
+
+        Worklog worklog = taskService.logWork(task.getId(), 45, "Dev", "Backdated entry", timestamp);
+
+        assertThat(worklog.timestamp()).isEqualTo(timestamp);
+        assertThat(taskService.getTask(task.getId()).getWorklogs()).containsExactly(worklog);
+    }
+
+    @Test
+    void logWorkAcceptsTimestampEqualToCurrentTime() {
+        Task task = createInProgressTask();
+        LocalDateTime now = LocalDateTime.now(fixedClock);
+
+        Worklog worklog = taskService.logWork(task.getId(), 10, "Dev", "", now);
+
+        assertThat(worklog.timestamp()).isEqualTo(now);
+    }
+
+    @Test
+    void logWorkRejectsFutureTimestampWithoutStoringWorklog() {
+        Task task = createInProgressTask();
+        LocalDateTime future = LocalDateTime.now(fixedClock).plusMinutes(1);
+
+        assertThatThrownBy(() -> taskService.logWork(task.getId(), 30, "Dev", "", future))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("future");
+        assertThat(taskService.getTask(task.getId()).getWorklogs()).isEmpty();
+    }
+
+    @Test
+    void logWorkWithoutTimestampUsesServiceClock() {
+        Task task = createInProgressTask();
+
+        Worklog worklog = taskService.logWork(task.getId(), 20, "Dev", "");
+
+        assertThat(worklog.timestamp()).isEqualTo(LocalDateTime.now(fixedClock));
+    }
+
+    private Task createInProgressTask() {
+        Project project = projectService.createProject("Tracking", "");
+        Task task = taskService.createTask(project.getId(), "Implement", "", Priority.MEDIUM, null, null);
+        taskService.transitionTask(task.getId(), TaskState.IN_PROGRESS);
+        return task;
     }
 }
